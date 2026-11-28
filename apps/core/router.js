@@ -72,6 +72,7 @@ export function createRouter(app, { mode = 'hash', base = '' } = {}) {
   return {
     mode,
     /** add(pattern, { view, mount, title, auth }) — '*' is the "not found" route. */
+    count: () => routes.length,
     add(pattern, def) { routes.push({ pattern, test: pattern === '*' ? () => ({}) : compile(pattern), ...def }); routes.sort((a, b) => (a.pattern === '*') - (b.pattern === '*')) },
     go,
     href: (path) => (mode === 'hash' ? '#' + path : base + path),

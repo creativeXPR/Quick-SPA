@@ -10,10 +10,11 @@
 import { esc, html, paint } from './view.js'
 
 export function createUi(root = document.body) {
-  let toasts = root.querySelector('.toasts')
-  if (!toasts) { toasts = document.createElement('div'); toasts.className = 'toasts'; toasts.setAttribute('aria-live', 'polite'); root.appendChild(toasts) }
+  let toasts = null // made on the first toast
 
   function toast(text, { kind = '', action = null, ms = action ? 6000 : 3200 } = {}) {
+    toasts ||= root.querySelector('.toasts')
+    if (!toasts) { toasts = document.createElement('div'); toasts.className = 'toasts'; toasts.setAttribute('aria-live', 'polite'); root.appendChild(toasts) }
     const t = document.createElement('div')
     t.className = `toast ${kind}`
     t.innerHTML = `<span>${esc(text)}</span>${action ? `<button type="button" class="toast-act">${esc(action.label)}</button>` : ''}`

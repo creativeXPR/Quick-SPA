@@ -37,8 +37,8 @@ export function createApp({ config = {}, modules = [] } = {}) {
     },
     has: (name) => app.apis.has(name),
   }
-  app.ui = createUi()
-  app.actions = createActions(app)
+  app.ui = config.ui || createUi() // an app can bring its own look (toast, confirm, modal, busy)
+  app.actions = createActions(app, { prefix: config.attrPrefix || '' })
   app.keys = createKeys(app)
   app.router = createRouter(app, config.router)
 
@@ -58,7 +58,8 @@ export function createApp({ config = {}, modules = [] } = {}) {
     app.store.batch(() => { for (const m of order) if (m.state) app.store.set(m.state) })
     for (const m of order) app.apis.set(m.name, m.setup?.(app) ?? {})
     for (const m of order) m.start?.(app)
-    app.router.start(container)
+    // An app without pages (an editor that owns its screen) never starts the router.
+    if (container !== null && app.router.count() > 0) app.router.start(container)
     if (config.debug) window.app = app
     return app
   }

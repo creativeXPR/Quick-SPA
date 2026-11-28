@@ -84,6 +84,12 @@ Then add one line to `apps/main.js`: `import todo from './modules/todo/todo.js'`
 
 `createHistory(store, 'notes.open')` keeps snapshots of one part of the state. Call `history.commit(key)` **before** a change. Changes with the same key within 0.7 s are one step (typing, dragging). `state.history.canUndo` / `canRedo` drive the buttons.
 
+## Living next to older code
+
+- `config.attrPrefix: 'qs-'` makes the framework listen to `data-qs-act`, `data-qs-on-input` and so on, so it doesn't clash with older code that already uses `data-act`.
+- `config.ui` lets an app bring its own `toast` / `confirm` / `modal` / `busy`, so it keeps its own look.
+- An app with no routes (an editor that owns its screen) never starts the router.
+
 ## Routing
 
 Modules add routes: `router.add('/notes/:id', { view, mount, title, auth })`, and `'*'` is the "not found" page.

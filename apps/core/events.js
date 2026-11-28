@@ -9,6 +9,9 @@
  *   <select data-on-change="ui.sort">       → on change
  *   <form data-on-submit="note.save">       → on submit (default prevented; ctx.form = FormData)
  *
+ *   Attribute names can take a prefix (config.attrPrefix = 'qs-' → data-qs-act, data-qs-on-input…),
+ *   so the framework can live next to older code that already uses data-act.
+ *
  *   app.keys.add('mod+z', () => history.undo())                   // mod = Ctrl on Windows, ⌘ on Mac
  *   app.keys.add('delete', fn, { when: () => hasSelection() })
  *
@@ -16,7 +19,7 @@
  * Errors are caught and shown as a toast, so one broken button never breaks the app.
  */
 
-export function createActions(app) {
+export function createActions(app, { prefix = '' } = {}) {
   const map = new Map()
   const run = async (name, ctx = {}) => {
     const fn = map.get(name)
@@ -34,10 +37,10 @@ export function createActions(app) {
     if (type === 'click' && el.tagName === 'A') event.preventDefault() // a link with an action doesn't also navigate
     run(name, { el, event, data: { ...el.dataset }, value: 'value' in el ? el.value : undefined, form: type === 'submit' ? new FormData(el) : undefined })
   })
-  on('click', 'data-act')
-  on('input', 'data-on-input')
-  on('change', 'data-on-change')
-  on('submit', 'data-on-submit')
+  on('click', `data-${prefix}act`)
+  on('input', `data-${prefix}on-input`)
+  on('change', `data-${prefix}on-change`)
+  on('submit', `data-${prefix}on-submit`)
   return {
     /** add({ name: fn, … }) */
     add(defs) { for (const [k, fn] of Object.entries(defs)) { if (map.has(k)) console.warn(`Action "${k}" replaced`); map.set(k, fn) } },
