@@ -21,7 +21,7 @@ export function expect(actual) {
 export async function until(fn, ms = 3000) {
   const end = Date.now() + ms
   while (Date.now() < end) { const v = await fn(); if (v) return v; await new Promise((r) => setTimeout(r, 25)) }
-  throw new Error('timed out waiting')
+  throw new Error('timed out waiting for: ' + String(fn).replace(/^\(\) => /, '').slice(0, 90))
 }
 export async function run() {
   const results = []
