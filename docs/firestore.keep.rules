@@ -1,0 +1,17 @@
+rules_version = '2';
+// Quick SPA: Keep, in the database your apps share (config.keep.database, default "suite").
+// Only the owner sees or changes their kept items.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /keeps/{uid}/items/{id} {
+      allow read, delete: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['kind', 'app', 'label', 'payload', 'createdAt'])
+        && request.resource.data.kind is string && request.resource.data.kind.size() <= 30
+        && (request.resource.data.app == null || (request.resource.data.app is string && request.resource.data.app.size() <= 30))
+        && request.resource.data.label is string && request.resource.data.label.size() <= 200
+        && request.resource.data.payload is string && request.resource.data.payload.size() <= 200000
+        && request.resource.data.createdAt is timestamp;
+    }
+  }
+}

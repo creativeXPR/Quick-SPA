@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Quick SPA</title>
+  <meta name="description" content="A modular vanilla-JS single page app template.">
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles/base.css">
+  <link rel="stylesheet" href="styles/components.css">
+  <link rel="stylesheet" href="styles/pages.css">
+  <!-- The theme before the first paint (no flash). -->
+  <script>try { document.documentElement.dataset.theme = localStorage.getItem('spa:theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') } catch {}</script>
+</head>
+<body>
+  <header id="top" class="top"></header>
+  <main id="page"></main>
+  <noscript>This app needs JavaScript.</noscript>
+  <script type="module" src="apps/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,58 @@
+rules_version = '2';
+// Quick SPA: rules for your app's database (config.firebase.database).
+// Each person reads and writes only their own documents; view-only links are
+// readable by anyone who has the id (never listable); only the owner writes them.
+// Deploy: firebase deploy --only firestore   (firebase.json → { "firestore": [{ "database": "<name>", "rules": "docs/firestore.rules" }] })
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function me(uid) { return request.auth != null && request.auth.uid == uid; }
+    function small(field) { return request.resource.data[field] is string && request.resource.data[field].size() < 1000000; }
+
+    // services/sync.js: users/{uid}/{kind}/{docId} (+ files, + versions)
+    match /users/{uid}/{kind}/{docId} {
+      allow read, delete: if me(uid);
+      allow create, update: if me(uid)
+        && request.resource.data.keys().hasOnly(['label', 'updated', 'hash', 'data', 'files'])
+        && request.resource.data.label is string && request.resource.data.label.size() <= 300
+        && request.resource.data.updated is number
+        && request.resource.data.hash is string
+        && request.resource.data.files is list
+        && small('data');
+
+      match /files/{fileId} {
+        allow read, delete: if me(uid);
+        allow create, update: if me(uid) && request.resource.data.keys().hasOnly(['data']) && small('data');
+      }
+      match /versions/{versionId} {
+        allow read, delete: if me(uid);
+        allow create, update: if me(uid)
+          && request.resource.data.keys().hasOnly(['name', 't', 'data'])
+          && request.resource.data.name is string && request.resource.data.name.size() <= 100
+          && request.resource.data.t is number
+          && small('data');
+      }
+    }
+
+    // services/cloud-extras.js createLinks: shares/{id} (+ files)
+    match /shares/{shareId} {
+      function owns() { return request.auth != null && resource.data.owner == request.auth.uid; }
+      function valid() {
+        return request.resource.data.owner == request.auth.uid
+          && request.resource.data.keys().hasOnly(['owner', 'label', 'updated', 'data'])
+          && request.resource.data.label is string && request.resource.data.label.size() <= 300
+          && small('data');
+      }
+      allow get: if true;
+      allow create: if request.auth != null && valid();
+      allow update: if owns() && valid();
+      allow delete: if owns();
+
+      match /files/{fileId} {
+        function parentOwner() { return get(/databases/$(database)/documents/shares/$(shareId)).data.owner == request.auth.uid; }
+        allow read: if true;
+        allow delete: if request.auth != null && parentOwner();
+        allow create, update: if request.auth != null && parentOwner() && request.resource.data.keys().hasOnly(['data']) && small('data');
+      }
+    }
+  }
+}

@@ -1,10 +1,9 @@
-# SPA Redirects for Client-Side Routing
+# Only needed for router.mode = "path" (hash mode works on any host without rewrites).
 [[redirects]]
   from = "/*"
-  to = "/pages/index.html"
+  to = "/index.html"
   status = 200
 
-# Build settings (no build process needed)
 [build]
   publish = "."
-  command = "# Pure vanilla JS - no build required"
+  command = "# No build needed. For one minified file: npm run bundle, and publish dist/"

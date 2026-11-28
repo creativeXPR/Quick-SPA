@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Tests · Quick SPA</title>
+  <link rel="stylesheet" href="../styles/base.css">
+  <link rel="stylesheet" href="../styles/components.css">
+  <style>body { padding: 24px; } li.ok { color: var(--ok); } li.no { color: var(--danger); } #out { font: 14px/1.7 ui-monospace, monospace; }</style>
+</head>
+<body>
+  <h1>Tests</h1>
+  <p id="sum" class="muted">Running…</p>
+  <ul id="out"></ul>
+  <script type="module">
+    import { run } from './runner.js'
+    // Add each test file here.
+    import './core.test.js'
+    import './services.test.js'
+    import './app.test.js'
+    const r = await run()
+    document.getElementById('sum').textContent = `${r.passed} passed, ${r.failed} failed`
+    document.getElementById('out').innerHTML = r.results.map((x) => `<li class="${x.ok ? 'ok' : 'no'}">${x.ok ? '✓' : '✗'} ${x.name}${x.ok ? '' : ' — ' + x.error}</li>`).join('')
+  </script>
+</body>
+</html>
