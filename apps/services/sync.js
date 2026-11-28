@@ -23,56 +23,66 @@
  * files.split(doc) → { body, files: { key: string } } and files.join(body, files) → doc let a
  * document keep large strings (data URLs) outside its 1 MB Firestore limit; each file
  * is one document in …/{id}/files/{key} (under 1 MB each; bigger ones stay on the device).
+ *
+ * An app that already has data in the cloud keeps its layout with these options:
+ *   path: (uid) => ['users', uid, 'designs']      the folder (default users/{uid}/{kind})
+ *   fields: { label: 'name', files: 'assets' }    names of the label and file-list fields
+ *   filesName: 'assets'                           the files subcollection (default 'files')
+ *   extra: (doc) => ({ w, h, n })                 more small fields on each cloud document
+ *   hash: (doc) => string                         its own content check (default: the body, stably)
+ *   storageKey: 'qd:synced:'                      where "what we agreed" is kept (+ uid)
  */
 const MAX = 1000000
 const fnv = (s) => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) } return (h >>> 0).toString(36) + s.length.toString(36) }
 const stable = (v) => (Array.isArray(v) ? v.map(stable) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, stable(v[k])])) : v)
 
-export function createSync(app, { kind, local, label = (d) => d.title || 'Untitled', relabel = (d, t) => ({ ...d, title: t }), files = null }) {
+export function createSync(app, { kind, local, label = (d) => d.title || 'Untitled', relabel = (d, t) => ({ ...d, title: t }), files = null,
+  path = null, fields = {}, filesName = 'files', extra = null, hash = null, storageKey = null }) {
+  const LABEL = fields.label || 'label', FILES = fields.files || 'files'
   const auth = app.use('auth')
   const st = { uid: null, unsub: null, seen: false, timers: new Map(), remote: new Map(), arrived: new Set() }
   const setState = (patch) => app.store.update(['sync', kind], (o) => ({ busy: 0, error: null, ...o, ...patch }))
   setState({})
   const splitDoc = (d) => { const { updated, ...rest } = d; return files ? files.split(rest) : { body: rest, files: {} } }
-  const hashOf = (d) => fnv(JSON.stringify(stable(splitDoc(d).body)))
-  const key = () => `spa:synced:${kind}:${st.uid}`
+  const hashOf = (d) => (hash ? hash(d) : fnv(JSON.stringify(stable(splitDoc(d).body))))
+  const key = () => (storageKey ? storageKey + st.uid : `spa:synced:${kind}:${st.uid}`)
   const getSynced = () => { try { return JSON.parse(localStorage.getItem(key()) || '{}') } catch { return {} } }
   const mark = (id, h) => { const m = getSynced(); if (h) m[id] = h; else delete m[id]; localStorage.setItem(key(), JSON.stringify(m)) }
 
   const F = () => auth.fb()
-  const col = () => F().fs.collection(F().db(), 'users', st.uid, kind)
+  const col = () => F().fs.collection(F().db(), ...(path ? path(st.uid) : ['users', st.uid, kind]))
 
   async function upload(id) {
     const d = await local.get(id)
     if (!d || !st.uid) return
     const { fs } = F()
     const { body, files: fl } = splitDoc(d)
-    const h = fnv(JSON.stringify(stable(body)))
+    const h = hashOf(d)
     const ref = fs.doc(col(), id)
-    const had = new Set(st.remote.get(id)?.files || [])
+    const had = new Set(st.remote.get(id)?.[FILES] || [])
     const sent = []
     let tooBig = 0
     for (const [k, data] of Object.entries(fl)) { // files first: the cloud copy never points at a missing one
       if (data.length >= MAX) { tooBig++; continue }
       sent.push(k)
-      if (!had.has(k)) await fs.setDoc(fs.doc(ref, 'files', k), { data })
+      if (!had.has(k)) await fs.setDoc(fs.doc(ref, filesName, k), { data })
     }
     if (tooBig) app.ui.toast(`Something in “${label(d)}” is too large to sync. It stays on this device.`, { kind: 'error' })
-    await fs.setDoc(ref, { label: String(label(d)).slice(0, 300), updated: d.updated || Date.now(), hash: h, data: JSON.stringify(body), files: sent })
-    for (const k of had) if (!sent.includes(k)) fs.deleteDoc(fs.doc(ref, 'files', k)).catch(() => {})
+    await fs.setDoc(ref, { [LABEL]: String(label(d)).slice(0, 300), ...(extra ? extra(d) : {}), updated: d.updated || Date.now(), hash: h, data: JSON.stringify(body), [FILES]: sent })
+    for (const k of had) if (!sent.includes(k)) fs.deleteDoc(fs.doc(ref, filesName, k)).catch(() => {})
     mark(id, h)
   }
   async function download(meta) {
     const { fs } = F()
     const body = JSON.parse(meta.data)
     const fl = {}
-    if (meta.files?.length) (await fs.getDocs(fs.collection(fs.doc(col(), meta.id), 'files'))).forEach((s) => { fl[s.id] = s.data().data })
+    if (meta[FILES]?.length) (await fs.getDocs(fs.collection(fs.doc(col(), meta.id), filesName))).forEach((s) => { fl[s.id] = s.data().data })
     return { ...(files ? files.join(body, fl) : body), updated: meta.updated }
   }
   async function removeRemote(id) {
     const { fs } = F()
     const ref = fs.doc(col(), id)
-    try { await Promise.all((await fs.getDocs(fs.collection(ref, 'files'))).docs.map((s) => fs.deleteDoc(s.ref))) } catch { /* already gone */ }
+    try { await Promise.all((await fs.getDocs(fs.collection(ref, filesName))).docs.map((s) => fs.deleteDoc(s.ref))) } catch { /* already gone */ }
     await fs.deleteDoc(ref)
     mark(id, null)
   }
@@ -135,6 +145,9 @@ export function createSync(app, { kind, local, label = (d) => d.title || 'Untitl
       /** Adds a document brought from elsewhere (import) as it is, then syncs it. */
       add: async (d) => { await local.put(d); changed(d.id) },
     },
+    /** Tell it about a save / delete made without .local (an app with its own storage). */
+    changed,
+    deleted,
     syncNow: () => st.uid && run(async () => { const ids = new Set([...(await local.all()).map((x) => x.id), ...st.remote.keys()]); for (const id of ids) await reconcile(id, st.remote.get(id)) }),
     /** Signed in: which of these local ids the cloud doesn't have as they are now (null = signed out). */
     unsynced: async (ids) => { if (!st.uid) return null; const m = getSynced(); const out = []; for (const id of ids) { const d = await local.get(id); if (d && hashOf(d) !== m[id]) out.push(id) } return out },

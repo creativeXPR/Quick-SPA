@@ -23,7 +23,21 @@ const byNewest = (snap) => snap.docs.map((d) => ({ id: d.id, ...d.data() })).sor
 export function createKeep(app, { appId = app.config.id || 'app', database = app.config.keep?.database || 'suite' } = {}) {
   const auth = app.use('auth')
   const col = () => { const f = auth.fb(); return f.fs.collection(f.db(database), 'keeps', needUser(auth).uid, 'items') }
+  // Kept colours, live, for colour pickers (newest first).
+  let colours = [], unsubColours = null
+  app.store.select((s) => s.auth.user?.uid, (uid) => {
+    unsubColours?.(); unsubColours = null; colours = []
+    const f = auth.fb()
+    if (!uid || !f) return
+    unsubColours = f.fs.onSnapshot(f.fs.query(col(), f.fs.where('kind', '==', 'color')), (snap) => {
+      colours = byNewest(snap).map((x) => { try { return JSON.parse(x.payload).hex } catch { return null } }).filter(Boolean)
+      app.bus.emit('keep:colours', colours)
+    }, () => {})
+  })
   return {
+    colours: () => colours,
+    /** Change a kept item's label and/or payload in place. */
+    update: async (id, { label, payload } = {}) => { const f = auth.fb(), o = {}; if (label != null) o.label = String(label).slice(0, 200); if (payload != null) o.payload = payload; return f.fs.updateDoc(f.fs.doc(col(), id), o) },
     appId,
     visible: (x) => !x.app || x.app === appId,
     make: (kind, data, label, shared = kind === 'text' || kind === 'link') => ({ kind, app: shared ? null : appId, label: String(label || 'Untitled').slice(0, 200), payload: JSON.stringify(data) }),
@@ -41,6 +55,7 @@ export function createKeep(app, { appId = app.config.id || 'app', database = app
 }
 
 export function createVersions(app, { kind, dbName = app.config.id || 'app' }) {
+  // (.cloud = the account part alone, for an app that keeps its own local copies)
   const auth = app.use('auth')
   const here = localCollection(dbName, `${kind}-versions`, { index: 'doc' })
   const col = (docId) => { const f = auth.fb(); return f.fs.collection(f.db(), 'users', needUser(auth).uid, kind, docId, 'versions') }
@@ -76,10 +91,18 @@ export function createVersions(app, { kind, dbName = app.config.id || 'app' }) {
       if (v.here) await here.del(v.id).catch(() => {})
       if (v.cloud) { const f = auth.fb(); await f.fs.deleteDoc(f.fs.doc(col(docId), v.id)) }
     },
+    cloud: {
+      list: async (docId) => { const f = auth.fb(); return (await f.fs.getDocs(col(docId))).docs.map((d) => ({ id: d.id, name: d.data().name, t: d.data().t })) },
+      save: async (docId, v) => { const f = auth.fb(); return f.fs.setDoc(f.fs.doc(col(docId), v.id), { name: v.name, t: v.t, data: v.data }) },
+      load: async (docId, vid) => { const f = auth.fb(); const s = await f.fs.getDoc(f.fs.doc(col(docId), vid)); return s.exists() ? s.data().data : null },
+      remove: async (docId, vid) => { const f = auth.fb(); return f.fs.deleteDoc(f.fs.doc(col(docId), vid)) },
+    },
   }
 }
 
-export function createLinks(app, { files = null } = {}) {
+/** Options for an existing layout: fields: { label: 'name' }, filesName: 'assets', extra: (doc) => ({ w, h }). */
+export function createLinks(app, { files = null, fields = {}, filesName = 'files', extra = null } = {}) {
+  const LABEL = fields.label || 'label'
   const auth = app.use('auth')
   const ref = (id) => { const f = auth.fb(); return f.fs.doc(f.fs.collection(f.db(), 'shares'), id) }
   return {
@@ -89,13 +112,13 @@ export function createLinks(app, { files = null } = {}) {
       id ||= fs.doc(fs.collection(f.db(), 'shares')).id
       const { body, files: fl } = files ? files.split(doc) : { body: doc, files: {} }
       const r = ref(id)
-      const had = new Set((await fs.getDocs(fs.collection(r, 'files')).catch(() => ({ docs: [] }))).docs.map((x) => x.id))
+      const had = new Set((await fs.getDocs(fs.collection(r, filesName)).catch(() => ({ docs: [] }))).docs.map((x) => x.id))
       // The link's document first: the files' rule checks who owns it.
-      await fs.setDoc(r, { owner: u.uid, label: String(label || 'Untitled').slice(0, 300), updated: Date.now(), data: JSON.stringify(body) })
+      await fs.setDoc(r, { owner: u.uid, [LABEL]: String(label || 'Untitled').slice(0, 300), ...(extra ? extra(doc) : {}), updated: Date.now(), data: JSON.stringify(body) })
       let skipped = 0
       const sent = []
-      for (const [k, data] of Object.entries(fl)) { if (data.length >= 1000000) { skipped++; continue } sent.push(k); if (!had.has(k)) await fs.setDoc(fs.doc(r, 'files', k), { data }) }
-      for (const k of had) if (!sent.includes(k)) await fs.deleteDoc(fs.doc(r, 'files', k)).catch(() => {})
+      for (const [k, data] of Object.entries(fl)) { if (data.length >= 1000000) { skipped++; continue } sent.push(k); if (!had.has(k)) await fs.setDoc(fs.doc(r, filesName, k), { data }) }
+      for (const k of had) if (!sent.includes(k)) await fs.deleteDoc(fs.doc(r, filesName, k)).catch(() => {})
       return { id, skipped }
     },
     /** Anyone (signed out too). null = the link no longer works. */
@@ -106,13 +129,13 @@ export function createLinks(app, { files = null } = {}) {
       const s = await f.fs.getDoc(ref(id)).catch(() => null)
       if (!s?.exists()) return null
       const body = JSON.parse(s.data().data), fl = {}
-      if (files) (await f.fs.getDocs(f.fs.collection(ref(id), 'files'))).forEach((x) => { fl[x.id] = x.data().data })
+      if (files) (await f.fs.getDocs(f.fs.collection(ref(id), filesName))).forEach((x) => { fl[x.id] = x.data().data })
       return { ...(files ? files.join(body, fl) : body), updated: s.data().updated }
     },
     async stop(id) {
       needUser(auth)
       const { fs } = auth.fb()
-      for (const x of (await fs.getDocs(fs.collection(ref(id), 'files'))).docs) await fs.deleteDoc(x.ref)
+      for (const x of (await fs.getDocs(fs.collection(ref(id), filesName))).docs) await fs.deleteDoc(x.ref)
       await fs.deleteDoc(ref(id))
     },
     url: (id) => (app.router.mode === 'hash' ? `${location.origin}${location.pathname}#/view/${id}` : `${location.origin}${app.router.href(`/view/${id}`)}`),
