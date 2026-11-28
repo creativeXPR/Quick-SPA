@@ -2,7 +2,7 @@
 
 Tests run in a real browser, against the real code. There's nothing to install.
 
-- **`npm test`** runs every test headless in Chrome (or Edge), prints ✓ / ✗, and exits non-zero if one fails. Run it before every release.
+- **`npm test`** runs every test headless in Chrome (or Edge), prints ✓ / ✗, and exits non-zero if one fails. Run it before every release. Outside servers (fonts, Firebase) are blocked while testing, so a slow network never hangs the tests; `NET=1 npm test` lets them through.
 - **The test page:** open `tests/index.html` through any local server (`npx serve .`) to watch the tests in a browser.
 
 ## Writing tests

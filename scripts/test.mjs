@@ -1,6 +1,7 @@
 // Runs tests/index.html in headless Chrome and exits with the result (no dependencies).
 //   npm test        (or: node scripts/test.mjs)
 // Chrome is found at its usual place; set CHROME=/path/to/chrome to use another.
+// Outside servers (fonts, Firebase) are blocked during tests; NET=1 allows them.
 import { spawn } from 'node:child_process'
 import { createReadStream, existsSync, mkdtempSync, rmSync, statSync } from 'node:fs'
 import { createServer } from 'node:http'
@@ -43,6 +44,9 @@ ws.addEventListener('message', (m) => {
 })
 const cdp = (method, params = {}) => new Promise((res) => { const id = ++seq; waiting.set(id, (d) => res(d.result)); ws.send(JSON.stringify({ id, method, params })) })
 await cdp('Runtime.enable')
+// Tests never wait on outside servers (fonts, Firebase): a hanging stylesheet would stop every
+// script after it. NET=1 lets them through (for tests that need the network on purpose).
+if (!process.env.NET) { await cdp('Network.enable'); await cdp('Network.setBlockedURLs', { urls: ['*://fonts.googleapis.com/*', '*://fonts.gstatic.com/*', '*://www.gstatic.com/*', '*://*.googleapis.com/*', '*://*.firebaseapp.com/*', '*://www.google.com/recaptcha/*'] }) }
 await cdp('Page.navigate', { url })
 let r = null
 for (let i = 0; i < 300 && !r; i++) { await sleep(100); r = (await cdp('Runtime.evaluate', { expression: 'window.__results', returnByValue: true })).result?.value }
