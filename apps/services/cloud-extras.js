@@ -5,7 +5,10 @@
  * KEEP — a shelf of things to paste later (text, links, colours, pictures, objects),
  * shared across your apps in one database (config.keep.database, default "suite"):
  *   keeps/{uid}/items/{id} = { kind, app, label, payload (JSON string ≤ 200,000 chars), createdAt }
- *   Kinds with app: null (text, link) show in every app; others only in the app that made them.
+ *   Shared kinds (text, link, color by default) are saved with app: null and show in every app (a
+ *   colour kept before it was shared still shows everywhere). Other kinds show only in the app that
+ *   made them, and in its family (`family`: apps built on the same model that read each other's
+ *   items, e.g. ['quickdesign', 'motionview']).
  *
  * VERSIONS — users/{uid}/{kind}/{docId}/versions/{vid} = { name, t, data } (under 1 MB),
  *   always also kept on this device.
@@ -20,8 +23,10 @@ import { localCollection, newId } from './local-db.js'
 const needUser = (auth) => { const u = auth.user(); if (!u) throw new Error('Sign in first'); return u }
 const byNewest = (snap) => snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (b.createdAt?.toMillis?.() ?? Infinity) - (a.createdAt?.toMillis?.() ?? Infinity))
 
-export function createKeep(app, { appId = app.config.id || 'app', database = app.config.keep?.database || 'suite' } = {}) {
+export function createKeep(app, { appId = app.config.id || 'app', database = app.config.keep?.database || 'suite', family = [], sharedKinds = ['text', 'link', 'color'] } = {}) {
   const auth = app.use('auth')
+  const fam = new Set([appId, ...family]), shared = new Set(sharedKinds)
+  const visible = (x) => !x.app || fam.has(x.app) || shared.has(x.kind)
   const col = () => { const f = auth.fb(); return f.fs.collection(f.db(database), 'keeps', needUser(auth).uid, 'items') }
   // Kept colours, live, for colour pickers (newest first).
   let colours = [], unsubColours = null
@@ -39,17 +44,18 @@ export function createKeep(app, { appId = app.config.id || 'app', database = app
     /** Change a kept item's label and/or payload in place. */
     update: async (id, { label, payload } = {}) => { const f = auth.fb(), o = {}; if (label != null) o.label = String(label).slice(0, 200); if (payload != null) o.payload = payload; return f.fs.updateDoc(f.fs.doc(col(), id), o) },
     appId,
-    visible: (x) => !x.app || x.app === appId,
-    make: (kind, data, label, shared = kind === 'text' || kind === 'link') => ({ kind, app: shared ? null : appId, label: String(label || 'Untitled').slice(0, 200), payload: JSON.stringify(data) }),
+    family: [...fam],
+    visible,
+    make: (kind, data, label, everywhere = shared.has(kind)) => ({ kind, app: everywhere ? null : appId, label: String(label || 'Untitled').slice(0, 200), payload: JSON.stringify(data) }),
     read: (x) => { try { return JSON.parse(x.payload) } catch { return null } },
     save: async (item) => { const f = auth.fb(); if (item.payload.length > 200000) throw new Error('That’s too big to keep'); return f.fs.addDoc(col(), { ...item, createdAt: f.fs.serverTimestamp() }) },
     rename: async (id, label) => { const f = auth.fb(); return f.fs.updateDoc(f.fs.doc(col(), id), { label: String(label).slice(0, 200) }) },
     remove: async (id) => { const f = auth.fb(); return f.fs.deleteDoc(f.fs.doc(col(), id)) },
-    /** Newest first; only this app's kinds and the shared ones. Returns unsubscribe. */
+    /** Newest first; this app's (and its family's) kinds and the shared ones. Returns unsubscribe. */
     watch(onChange, onError = () => {}) {
       if (!auth.user()) { onError(new Error('signed-out')); return () => {} }
       const f = auth.fb()
-      return f.fs.onSnapshot(col(), (s) => onChange(byNewest(s).filter((x) => !x.app || x.app === appId)), onError)
+      return f.fs.onSnapshot(col(), (s) => onChange(byNewest(s).filter(visible)), onError)
     },
   }
 }
