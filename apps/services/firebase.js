@@ -7,6 +7,8 @@
  *   recaptchaKey: '…',        // App Check (reCAPTCHA Enterprise). Strongly recommended.
  *   database: '(default)',    // or a named Firestore database
  *   appCheckDebugToken: '',   // localhost only; never commit a real one
+ *   appName: '[DEFAULT]',     // optional: the Firebase app name. Apps on one address that share
+ *                             // this name (and project) share one sign-in. Default: config.id.
  * }
  * Returns null when Firebase isn't configured, so callers can say "cloud is off".
  */
@@ -21,7 +23,7 @@ export function firebaseReady(config) {
     const [appMod, checkMod, authMod, fsMod] = await Promise.all([import(SDK('app')), import(SDK('app-check')), import(SDK('auth')), import(SDK('firestore'))])
     const local = ['localhost', '127.0.0.1'].includes(location.hostname)
     if (local && fb.appCheckDebugToken) self.FIREBASE_APPCHECK_DEBUG_TOKEN = fb.appCheckDebugToken
-    const app = appMod.initializeApp(fb.options, config.id || 'app')
+    const app = appMod.initializeApp(fb.options, fb.appName || config.id || 'app')
     const appCheck = fb.recaptchaKey ? checkMod.initializeAppCheck(app, { provider: new checkMod.ReCaptchaEnterpriseProvider(fb.recaptchaKey), isTokenAutoRefreshEnabled: true }) : null
     // No popup/redirect helper at start-up: it waits on the sign-in domain before saying who
     // is signed in (blocked on some networks). auth.js passes it only when signing in.
